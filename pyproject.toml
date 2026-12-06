@@ -46,7 +46,8 @@ description = "Play with the object detection"
 dependencies = [
     "dadinhos",
     "detectinhos",
-    "modelinhos"
+    "modelinhos[skorch] >= 0.1.0",
+    "mlflow",
 ]
 
 [tool.setuptools]
