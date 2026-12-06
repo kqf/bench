@@ -4,3 +4,6 @@
 .python-version
 .vscode
 data/
+mlflow.db
+mlruns/
+checkpoints/
