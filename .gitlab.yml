@@ -1,0 +1,20 @@
+image: python:3.13-slim
+
+variables:
+  MLFLOW_RUN_NAME: "ci-$CI_PIPELINE_ID"
+  MLFLOW_EXPERIMENT_NAME: "coco"
+  MLFLOW_TRACKING_URI: "https://localhost"
+
+train-model:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+  timeout: 5d
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends git make curl unzip ca-certificates
+    - git clone "$GITHUB_REPO" src && cd src
+    - echo "Training commit $(git rev-parse HEAD)"
+    - python -m pip install --upgrade pip
+    - pip install .
+  script:
+    - make coco
+    - python bench/train-coco.py
