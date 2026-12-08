@@ -43,22 +43,12 @@ Inspect runs:  mlflow ui --backend-store-uri sqlite:///mlflow.db
 import math
 import os
 import random
-import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import mlflow
 import torch
-from skorch.callbacks import (
-    Checkpoint,
-    EarlyStopping,
-    EpochScoring,
-    LRScheduler,
-    MlflowLogger,
-)
-from torchvision.transforms import v2
-
 from modelinhos.augment.torchvision import augment
 from modelinhos.detector import build_detector
 from modelinhos.engine.skorch import skorch_engine
@@ -69,6 +59,14 @@ from modelinhos.models.ssdlite import SSDLARGE
 from modelinhos.preprocess.image import grayscale_image_encoder
 from modelinhos.preprocess.labels import LabelEncoder
 from modelinhos.sample import read_samples
+from skorch.callbacks import (
+    Checkpoint,
+    EarlyStopping,
+    EpochScoring,
+    LRScheduler,
+    MlflowLogger,
+)
+from torchvision.transforms import v2
 
 CONFIGS: dict[str, dict[str, Any]] = {
     "ssdlarge": {
