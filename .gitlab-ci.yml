@@ -10,7 +10,7 @@ train-model:
     - if: $CI_PIPELINE_SOURCE == "web"
   timeout: 5d
   before_script:
-    - apt-get update && apt-get install -y --no-install-recommends git make curl unzip ca-certificates
+    - apt-get update && apt-get install -y --no-install-recommends git make curl unzip ca-certificates libgl1 libxcb1 libglib2.0-0t64
     - git clone "$GITHUB_REPO" src && cd src
     - echo "Training commit $(git rev-parse HEAD)"
     - python -m pip install --upgrade pip
