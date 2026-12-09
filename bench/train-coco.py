@@ -15,7 +15,7 @@ Both recipes share the same anchor structure (retina_anchors: sizes
 16-512 over strides 8/16/32) and train at the same resolution, so a run
 pair isolates the backbone/loss effect: MobileNetV3 + softmax SSD loss
 (ssdlarge) vs ResNet50-FPN + sigmoid focal loss (retinanet). The
-per-model hyperparameters live in CONFIGS: Adam at 1e-3 suits the small
+per-model hyperparameters live in CONFIGS (TrainConfig): Adam at 1e-3 suits the small
 warm-started mobilenet, the resnet needs the gentler 1e-4 to stay
 stable under focal loss; batch size is a memory budget, not a tuning
 knob. Everything else is shared and logged to MLflow as params.
@@ -43,14 +43,14 @@ Inspect runs:  mlflow ui --backend-store-uri sqlite:///mlflow.db
 import math
 import os
 import random
-from dataclasses import replace
+import sys
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
 
 import mlflow
 import torch
 from modelinhos.augment.torchvision import augment
-from modelinhos.detector import build_detector
+from modelinhos.detector import DetectionRecipe, build_detector
 from modelinhos.engine.skorch import skorch_engine
 from modelinhos.evaluation import mean_average_precision
 from modelinhos.models.load import warm_start
@@ -68,17 +68,17 @@ from skorch.callbacks import (
 )
 from torchvision.transforms import v2
 
-CONFIGS: dict[str, dict[str, Any]] = {
-    "ssdlarge": {
-        "arch": SSDLARGE,
-        "lr": 1e-3,
-        "batch_size": 32,
-    },
-    "retinanet": {
-        "arch": RETINANET,
-        "lr": 1e-4,
-        "batch_size": 16,
-    },
+
+@dataclass(frozen=True)
+class TrainConfig:
+    arch: DetectionRecipe
+    lr: float
+    batch_size: int
+
+
+CONFIGS: dict[str, TrainConfig] = {
+    "ssdlarge": TrainConfig(arch=SSDLARGE, lr=1e-3, batch_size=32),
+    "retinanet": TrainConfig(arch=RETINANET, lr=1e-4, batch_size=16),
 }
 
 
@@ -152,12 +152,12 @@ def main(
         resolution,
         lencoder=lencoder,
         weights=warm_start(
-            config["arch"].pretraining,
-            fresh=config["arch"].diff,
+            config.arch.pretraining,
+            fresh=config.arch.diff,
             progress=False,
         ),
         arch=replace(
-            config["arch"],
+            config.arch,
             iencoder=grayscale_image_encoder(resolution),
             augment=lambda _: augment(
                 [
@@ -171,8 +171,8 @@ def main(
         ),
         engine=skorch_engine(
             max_epochs=max_epochs,
-            lr=config["lr"],
-            batch_size=config["batch_size"],
+            lr=config.lr,
+            batch_size=config.batch_size,
             num_workers=num_workers,
             device=device,
             iterator_train__shuffle=True,
@@ -191,9 +191,9 @@ def main(
                 ),
                 LRScheduler(
                     policy=torch.optim.lr_scheduler.OneCycleLR,  # type: ignore
-                    max_lr=config["lr"],
+                    max_lr=config.lr,
                     total_steps=max_epochs
-                    * math.ceil(len(train) / config["batch_size"]),
+                    * math.ceil(len(train) / config.batch_size),
                     pct_start=warmup,
                     step_every="batch",
                 ),
@@ -211,8 +211,8 @@ def main(
             {
                 "model": model,
                 "resolution": resolution,
-                "lr": config["lr"],
-                "batch_size": config["batch_size"],
+                "lr": config.lr,
+                "batch_size": config.batch_size,
                 "max_epochs": max_epochs,
                 "warmup": warmup,
                 "patience": patience,
@@ -231,4 +231,4 @@ def main(
 
 
 if __name__ == "__main__":
-    main()
+    main(*sys.argv[1:2])
