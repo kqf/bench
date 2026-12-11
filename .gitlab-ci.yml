@@ -15,7 +15,7 @@ train-model:
     - echo "Training commit $(git rev-parse HEAD)"
     - pip install --no-cache-dir uv
     - uv pip install gpustat
-    - gpustat
+    - gpustat || echo "Failed"
     - uv pip install --system --no-cache .
   script:
     - make coco
