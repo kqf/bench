@@ -14,6 +14,8 @@ train-model:
     - git clone "$GITHUB_REPO" src && cd src
     - echo "Training commit $(git rev-parse HEAD)"
     - pip install --no-cache-dir uv
+    - uv pip install gpustat
+    - gpustat
     - uv pip install --system --no-cache .
   script:
     - make coco
