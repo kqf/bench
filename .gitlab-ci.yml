@@ -22,5 +22,6 @@ train-model:
   script:
     - mkdir -p "$DATASET_CACHE" data
     - ln -sfn "$DATASET_CACHE" data/coco
+    - python -c "import torch; print(torch.cuda.is_available(), torch.cuda.device_count())"
     - make coco
     - python bench/train-coco.py
