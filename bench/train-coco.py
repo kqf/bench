@@ -6,10 +6,12 @@ statistics itself.
 Training applies the classic SSD augmentation suite (photometric
 distortion, zoom-out, IoU crop, horizontal flip) through the
 torchvision adapter -- train split only, validation and inference see
-raw frames. Zoom-out is capped at 2x: the finest anchors sit at 16 px
-and shrinking further pushes COCO's small boxes below the matchable
-floor. The un-augmented baseline is the previous commit of this script
--- the commit hash is the config.
+raw frames. The image encoder then resizes every split to
+`resolution` (stretching, aspect ratio not kept) so batches stack.
+Zoom-out is capped at 2x: the finest anchors sit at 16 px and
+shrinking further pushes COCO's small boxes below the matchable
+floor. The un-augmented baseline is the previous commit of this
+script -- the commit hash is the config.
 
 Both recipes share the same anchor structure (retina_anchors: sizes
 16-512 over strides 8/16/32) and train at the same resolution, so a run
@@ -46,6 +48,7 @@ import random
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+import cv2
 import mlflow
 import torch
 from modelinhos.augment.torchvision import augment
@@ -79,6 +82,14 @@ CONFIGS: dict[str, TrainConfig] = {
     "ssdlarge": TrainConfig(arch=SSDLARGE, lr=1e-3, batch_size=32),
     "retinanet": TrainConfig(arch=RETINANET, lr=1e-4, batch_size=16),
 }
+
+
+def resized_grayscale_encoder(resolution: tuple[int, int]):
+    height, width = resolution
+    gray = grayscale_image_encoder(resolution)
+    def encode(frame):
+        return gray(cv2.resize(frame, (width, height)))
+    return encode
 
 
 def default_device() -> str:
@@ -157,7 +168,8 @@ def main(
         ),
         arch=replace(
             config.arch,
-            iencoder=grayscale_image_encoder(resolution),
+            # TODO: Do we need this concept?
+            iencoder=resized_grayscale_encoder(resolution),
             augment=lambda _: augment(
                 [
                     v2.RandomPhotometricDistort(p=0.5),
@@ -217,6 +229,8 @@ def main(
                 "patience": patience,
                 "val_fraction": val_fraction,
                 "seed": seed,
+                "annotations_file": str(annotations),
+                "n_samples": len(samples),
             }
         )
         detector.fit(train, val_samples=val)
