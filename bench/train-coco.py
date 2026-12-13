@@ -130,7 +130,7 @@ def main(
     )
 
     def val_map(net, X, y=None) -> float:
-        y_pred = lencoder.inverse_transform(net.predict(X))
+        y_pred = lencoder.inverse_transform(net.predict_samples(X))
         y_true = lencoder.inverse_transform(X.samples)
         result = mean_average_precision(
             y_true, y_pred, l2i=lencoder.l2i, resolution=resolution
