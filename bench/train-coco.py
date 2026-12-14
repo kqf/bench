@@ -87,8 +87,10 @@ CONFIGS: dict[str, TrainConfig] = {
 def resized_grayscale_encoder(resolution: tuple[int, int]):
     height, width = resolution
     gray = grayscale_image_encoder(resolution)
+
     def encode(frame):
         return gray(cv2.resize(frame, (width, height)))
+
     return encode
 
 
