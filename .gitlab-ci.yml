@@ -4,6 +4,8 @@ variables:
   MLFLOW_RUN_NAME: "ci-$CI_PIPELINE_ID"
   MLFLOW_EXPERIMENT_NAME: "coco"
   DATASET_CACHE: "/mnt/data/detection-datasets/coco"
+  NVIDIA_VISIBLE_DEVICES: all
+  NVIDIA_DRIVER_CAPABILITIES: compute,utility
 
 train-model:
   rules:
