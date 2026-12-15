@@ -26,16 +26,16 @@ The schedule is one built-in: OneCycleLR ramps up over the first
 `warmup` fraction of steps (from max_lr/25), then cosine-anneals --
 stepped per batch. EarlyStopping watches the same validation mAP as the
 Checkpoint, so a stalled run exits after `patience` epochs with the
-best weights already on disk (params.pt, restore-able). val_map
+best weights already on disk (params.pt, restore-able). valid_map
 additionally records the precision/recall operating point at
 confidence 0.5 (IoU 0.5) into the history, so MLflow tracks all three
 curves per epoch.
 
-Data is the val2017-derived annotations (data/coco/val2017.json,
-5k images) randomly split -- enough for first trainings. The script
-does not download anything: prepare the data first with `make coco`
-(`make coco SPLIT=train2017` for the real 118k train set, ~19 GB, then
-point `annotations` at data/coco/train2017.json).
+Data comes from the official COCO splits: train2017 (118k images)
+fits the model, val2017 (5k images) drives the validation mAP,
+checkpointing and early stopping. Both live under `annotations`
+as train2017.json / val2017.json. The script does not download
+anything: prepare the data first with `make coco` (~20 GB).
 
 Run from the repo root:  python bench/train-coco.py [ssdlarge|retinanet]
 Inspect runs:  mlflow ui --backend-store-uri sqlite:///mlflow.db
@@ -44,7 +44,6 @@ Inspect runs:  mlflow ui --backend-store-uri sqlite:///mlflow.db
 
 import math
 import os
-import random
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -102,14 +101,12 @@ def default_device() -> str:
 
 def main(
     model: str = "ssdlarge",
-    annotations: Path = Path("data/coco/val2017.json"),
+    annotations: Path = Path("data/coco/"),
     resolution: tuple[int, int] = (320, 320),  # height, width
     max_epochs: int = 60,
     warmup: float = 0.1,  # fraction of total steps spent ramping up
     patience: int = 10,
-    val_fraction: float = 0.15,
     num_workers: int = 8,
-    seed: int = 137,
     device: str | None = None,  # None picks cuda > mps > cpu
 ):
     config = CONFIGS[model]
@@ -117,21 +114,16 @@ def main(
     print(f"device: {device}")
     checkpoints = Path(f"checkpoints/coco-{model}")
 
-    samples = read_samples(annotations)
-    random.Random(seed).shuffle(samples)
-    n_val = int(len(samples) * val_fraction)
-    val, train = samples[:n_val], samples[n_val:]
-    print(f"train: {len(train)} samples, val: {len(val)} samples")
+    train = read_samples(annotations / "train2017.json")
+    valid = read_samples(annotations / "val2017.json")
+    print(f"train: {len(train)} samples, valid: {len(valid)} samples")
 
-    # Fit on everything before the split, so classes that ended up only
-    # in val still get a head channel and count as misses instead of
-    # raising a KeyError in transform().
-    lencoder = LabelEncoder().fit(samples)
-    val_classes = sorted(
-        {lencoder.l2i[a.label] for sample in val for a in sample.annotations}
+    lencoder = LabelEncoder().fit(train + valid)
+    classes = sorted(
+        {lencoder.l2i[a.label] for sample in valid for a in sample.annotations}
     )
 
-    def val_map(net, X, y=None) -> float:
+    def valid_map(net, X, y=None) -> float:
         y_pred = lencoder.inverse_transform(net.predict_samples(X))
         y_true = lencoder.inverse_transform(X.samples)
         result = mean_average_precision(
@@ -141,7 +133,7 @@ def main(
         # per class the last point still >= 0.5 is the operating point
         # at confidence 0.5. Macro averages: precision over the classes
         # the model actually predicted, recall over every class present
-        # in the val ground truth (a class never predicted recalls 0).
+        # in the valid ground truth (a class never predicted recalls 0).
         point = result[result["threshold"] >= 0.5].groupby("class_id").last()
         net.history.record(
             "valid_precision_at_50",
@@ -149,7 +141,7 @@ def main(
         )
         net.history.record(
             "valid_recall_at_50",
-            float(point["recall"].reindex(val_classes).fillna(0.0).mean()),
+            float(point["recall"].reindex(classes).fillna(0.0).mean()),
         )
         return float(result["mAP"].iloc[0])
 
@@ -191,7 +183,7 @@ def main(
             iterator_train__shuffle=True,
             callbacks=[
                 EpochScoring(
-                    val_map,
+                    valid_map,
                     name="valid_mAP",
                     lower_is_better=False,
                     use_caching=False,
@@ -229,19 +221,18 @@ def main(
                 "max_epochs": max_epochs,
                 "warmup": warmup,
                 "patience": patience,
-                "val_fraction": val_fraction,
-                "seed": seed,
-                "annotations_file": str(annotations),
-                "n_samples": len(samples),
+                "annotations": str(annotations),
+                "n_train": len(train),
+                "n_valid": len(valid),
             }
         )
-        detector.fit(train, val_samples=val)
+        detector.fit(train, val_samples=valid)
 
-    y_pred = detector.transform(val)
+    y_pred = detector.transform(valid)
     final = mean_average_precision(
-        val, y_pred, l2i=lencoder.l2i, resolution=resolution
+        valid, y_pred, l2i=lencoder.l2i, resolution=resolution
     )
-    print(f"final val mAP: {final['mAP'].iloc[0]:.4f}")
+    print(f"final valid mAP: {final['mAP'].iloc[0]:.4f}")
     print(f"best weights: {checkpoints / checkpoint.f_params}")
 
 
