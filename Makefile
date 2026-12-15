@@ -2,7 +2,11 @@ COCO  := data/coco
 COCO_URL := http://images.cocodataset.org
 
 .PHONY: coco
-coco: $(COCO)/val2017.json
+coco: \
+	$(COCO)/val2017.json \
+	$(COCO)/images/val2017 \
+	$(COCO)/train2017.json \
+	$(COCO)/images/train2017
 
 $(COCO)/%.json: $(COCO)/annotations/instances_%.json $(COCO)/images/%
 	python bench/repack-coco.py $< $@ $*
@@ -17,5 +21,3 @@ $(COCO)/annotations/instances_%.json:
 	unzip -qo $(COCO)/annotations.zip -d $(COCO)
 	rm $(COCO)/annotations.zip
 	touch $@
-
-.SECONDARY:
