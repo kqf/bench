@@ -231,7 +231,7 @@ def main(
         valid, y_pred, l2i=lencoder.l2i, resolution=resolution
     )
     print(f"final valid mAP: {final['mAP'].iloc[0]:.4f}")
-    print(f"best weights: {checkpoints / checkpoint.f_params}")
+    print(f"best weights: {checkpoints / weights}")
 
 
 if __name__ == "__main__":
