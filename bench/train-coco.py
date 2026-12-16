@@ -17,7 +17,8 @@ Both recipes share the same anchor structure (retina_anchors: sizes
 16-512 over strides 8/16/32) and train at the same resolution, so a run
 pair isolates the backbone/loss effect: MobileNetV3 + softmax SSD loss
 (ssdlarge) vs ResNet50-FPN + sigmoid focal loss (retinanet). The
-per-model hyperparameters live in CONFIGS (TrainConfig): Adam at 1e-3 suits the small
+per-model hyperparameters live in CONFIGS (TrainConfig):
+Adam at 1e-3 suits the small
 warm-started mobilenet, the resnet needs the gentler 1e-4 to stay
 stable under focal loss; batch size is a memory budget, not a tuning
 knob. Everything else is shared and logged to MLflow as params.
@@ -108,6 +109,7 @@ def main(
     patience: int = 10,
     num_workers: int = 8,
     device: str | None = None,  # None picks cuda > mps > cpu
+    weights: str = "params.pt",
 ):
     config = CONFIGS[model]
     device = device or default_device()
@@ -145,13 +147,6 @@ def main(
         )
         return float(result["mAP"].iloc[0])
 
-    # Weights only -- restore() reads params.pt directly
-    checkpoint = Checkpoint(
-        monitor="valid_mAP_best",
-        dirname=str(checkpoints),
-        f_params="params.pt",
-    )
-
     detector = build_detector(
         resolution,
         lencoder=lencoder,
@@ -188,7 +183,11 @@ def main(
                     lower_is_better=False,
                     use_caching=False,
                 ),
-                checkpoint,
+                Checkpoint(
+                    monitor="valid_mAP_best",
+                    dirname=str(checkpoints),
+                    f_params=weights,
+                ),
                 EarlyStopping(
                     monitor="valid_mAP",
                     lower_is_better=False,
@@ -233,7 +232,7 @@ def main(
         valid, y_pred, l2i=lencoder.l2i, resolution=resolution
     )
     print(f"final valid mAP: {final['mAP'].iloc[0]:.4f}")
-    print(f"best weights: {checkpoints / checkpoint.f_params}")
+    print(f"best weights: {checkpoints / weights}")
 
 
 if __name__ == "__main__":
