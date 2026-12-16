@@ -17,7 +17,8 @@ Both recipes share the same anchor structure (retina_anchors: sizes
 16-512 over strides 8/16/32) and train at the same resolution, so a run
 pair isolates the backbone/loss effect: MobileNetV3 + softmax SSD loss
 (ssdlarge) vs ResNet50-FPN + sigmoid focal loss (retinanet). The
-per-model hyperparameters live in CONFIGS (TrainConfig): Adam at 1e-3 suits the small
+per-model hyperparameters live in CONFIGS (TrainConfig):
+Adam at 1e-3 suits the small
 warm-started mobilenet, the resnet needs the gentler 1e-4 to stay
 stable under focal loss; batch size is a memory budget, not a tuning
 knob. Everything else is shared and logged to MLflow as params.
