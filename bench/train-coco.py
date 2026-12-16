@@ -108,6 +108,7 @@ def main(
     patience: int = 10,
     num_workers: int = 8,
     device: str | None = None,  # None picks cuda > mps > cpu
+    weights: str = "params.pt",
 ):
     config = CONFIGS[model]
     device = device or default_device()
@@ -145,13 +146,6 @@ def main(
         )
         return float(result["mAP"].iloc[0])
 
-    # Weights only -- restore() reads params.pt directly
-    checkpoint = Checkpoint(
-        monitor="valid_mAP_best",
-        dirname=str(checkpoints),
-        f_params="params.pt",
-    )
-
     detector = build_detector(
         resolution,
         lencoder=lencoder,
@@ -188,7 +182,11 @@ def main(
                     lower_is_better=False,
                     use_caching=False,
                 ),
-                checkpoint,
+                Checkpoint(
+                    monitor="valid_mAP_best",
+                    dirname=str(checkpoints),
+                    f_params=weights,
+                ),
                 EarlyStopping(
                     monitor="valid_mAP",
                     lower_is_better=False,
