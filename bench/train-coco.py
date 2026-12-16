@@ -44,7 +44,6 @@ Inspect runs:  mlflow ui --backend-store-uri sqlite:///mlflow.db
 """
 
 import math
-import os
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -55,12 +54,12 @@ from modelinhos.augment.torchvision import augment
 from modelinhos.detector import DetectionRecipe, build_detector
 from modelinhos.engine.skorch import skorch_engine
 from modelinhos.evaluation import mean_average_precision
-from modelinhos.models.load import warm_start
-from modelinhos.models.retinanet import RETINANET
-from modelinhos.models.ssdlite import SSDLARGE
+from modelinhos.models.load import restore, warm_start
+from modelinhos.models.retinanet import RETINANET, TORCHVISION_RETINANET
+from modelinhos.models.ssdlite import SSDLARGE, TORCHVISION_SSDLITE
 from modelinhos.preprocess.image import grayscale_image_encoder
-from modelinhos.preprocess.labels import LabelEncoder
-from modelinhos.sample import read_samples
+from modelinhos.preprocess.labels import LabelEncoder, default_encoder
+from modelinhos.sample import Sample, read_samples
 from skorch.callbacks import (
     Checkpoint,
     EarlyStopping,
@@ -84,20 +83,81 @@ CONFIGS: dict[str, TrainConfig] = {
 }
 
 
-def resized_grayscale_encoder(resolution: tuple[int, int]):
+# The torchvision-faithful twin of each flavor: same backbone and loss,
+# but torchvision's own anchors and head, so the stock COCO checkpoint
+# restores strictly -- the RGB reference the grayscale runs compare to.
+REFERENCES: dict[str, DetectionRecipe] = {
+    "ssdlarge": TORCHVISION_SSDLITE,
+    "retinanet": TORCHVISION_RETINANET,
+}
+
+
+def resized(encoder, resolution: tuple[int, int]):
     height, width = resolution
-    gray = grayscale_image_encoder(resolution)
 
     def encode(frame):
-        return gray(cv2.resize(frame, (width, height)))
+        return encoder(cv2.resize(frame, (width, height)))
 
     return encode
+
+
+def resized_grayscale_encoder(resolution: tuple[int, int]):
+    return resized(grayscale_image_encoder(resolution), resolution)
 
 
 def default_device() -> str:
     if torch.cuda.is_available():
         return "cuda"
     return "mps" if torch.backends.mps.is_available() else "cpu"
+
+
+def baseline(
+    valid: list[Sample],
+    model: str = "ssdlarge",
+    resolution: tuple[int, int] = (320, 320),  # height, width
+    num_workers: int = 8,
+    device: str | None = None,  # None picks cuda > mps > cpu
+):
+    config = CONFIGS[model]
+    reference = REFERENCES[model]
+    device = device or default_device()
+
+    lencoder = default_encoder(reference.pretraining)
+    detector = build_detector(
+        resolution,
+        lencoder=lencoder,
+        weights=restore(reference.pretraining, progress=False),
+        arch=replace(
+            reference,
+            iencoder=resized(reference.iencoder, resolution),
+        ),
+        engine=skorch_engine(
+            batch_size=config.batch_size,
+            num_workers=num_workers,
+            device=device,
+        ),
+    )
+
+    mlflow.set_experiment("coco")
+    with mlflow.start_run(run_name=f"baseline-{model}-{resolution[0]}p"):
+        mlflow.log_params(
+            {
+                "model": model,
+                "input": "rgb",
+                "weights": reference.pretraining.name,
+                "resolution": resolution,
+                "batch_size": config.batch_size,
+                "n_valid": len(valid),
+            }
+        )
+        y_pred = detector.transform(valid)
+        result = mean_average_precision(
+            valid, y_pred, l2i=lencoder.l2i, resolution=resolution
+        )
+        valid_map = float(result["mAP"].iloc[0])
+        mlflow.log_metric("valid_mAP", valid_map)
+
+    print(f"baseline valid mAP: {valid_map:.4f}")
 
 
 def main(
@@ -124,6 +184,8 @@ def main(
     classes = sorted(
         {lencoder.l2i[a.label] for sample in valid for a in sample.annotations}
     )
+
+    baseline(valid, model, resolution, num_workers, device)
 
     def valid_map(net, X, y=None) -> float:
         y_pred = lencoder.inverse_transform(net.predict_samples(X))
@@ -206,14 +268,12 @@ def main(
         ),
     )
 
-    mlflow.set_tracking_uri(
-        os.environ.get("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db")
-    )
     mlflow.set_experiment("coco")
     with mlflow.start_run(run_name=model):
         mlflow.log_params(
             {
                 "model": model,
+                "input": "grayscale",
                 "resolution": resolution,
                 "lr": config.lr,
                 "batch_size": config.batch_size,
