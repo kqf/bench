@@ -171,10 +171,8 @@ def main(
     device: str | None = None,  # None picks cuda > mps > cpu
     weights: str = "params.pt",
 ):
-    config = CONFIGS[model]
     device = device or default_device()
     print(f"device: {device}")
-    checkpoints = Path(f"checkpoints/coco-{model}")
 
     train = read_samples(annotations / "train2017.json")
     valid = read_samples(annotations / "val2017.json")
@@ -186,6 +184,9 @@ def main(
     )
 
     baseline(valid, model, resolution, num_workers, device)
+    return
+    config = CONFIGS[model]
+    checkpoints = Path(f"checkpoints/coco-{model}")
 
     def valid_map(net, X, y=None) -> float:
         y_pred = lencoder.inverse_transform(net.predict_samples(X))
