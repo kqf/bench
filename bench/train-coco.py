@@ -184,7 +184,6 @@ def main(
     )
 
     baseline(valid, model, resolution, num_workers, device)
-    return
     config = CONFIGS[model]
     checkpoints = Path(f"checkpoints/coco-{model}")
 
