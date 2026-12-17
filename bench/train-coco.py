@@ -161,7 +161,7 @@ def baseline(
 
 
 def main(
-    model: str = "ssdlarge",
+    model: str = "retinanet",
     annotations: Path = Path("data/coco/"),
     resolution: tuple[int, int] = (320, 320),  # height, width
     max_epochs: int = 60,
