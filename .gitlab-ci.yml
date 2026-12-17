@@ -3,20 +3,29 @@ image: python:3.13-slim
 variables:
   MLFLOW_RUN_NAME: "ci-$CI_PIPELINE_ID"
   MLFLOW_EXPERIMENT_NAME: "coco"
-  MLFLOW_TRACKING_URI: "https://localhost"
+  DATASET_CACHE: "/mnt/data/detection-datasets/coco"
+  NVIDIA_VISIBLE_DEVICES: all
+  NVIDIA_DRIVER_CAPABILITIES: compute,utility
 
 train-model:
   rules:
     - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "push"
+      when: manual
+      allow_failure: true
   timeout: 5d
   before_script:
     - apt-get update && apt-get install -y --no-install-recommends git make curl unzip ca-certificates libgl1 libxcb1 libglib2.0-0t64
-    - git clone "$GITHUB_REPO" src && cd src
+    - git clone "$TARGET_REPO" src && cd src
     - echo "Training commit $(git rev-parse HEAD)"
     - pip install --no-cache-dir uv
-    - uv pip install gpustat
-    - gpustat || echo "Failed"
+    - uv pip install --system --no-cache gpustat
+    - gpustat || echo "No gpu is set"
     - uv pip install --system --no-cache .
+    - gpustat || echo "No gpu is set"
   script:
+    - mkdir -p "$DATASET_CACHE" data
+    - ln -sfn "$DATASET_CACHE" data/coco
+    - python -c "import torch; print(torch.cuda.is_available(), torch.cuda.device_count())"
     - make coco
     - python bench/train-coco.py
