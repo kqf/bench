@@ -163,7 +163,7 @@ def baseline(
 def main(
     model: str = "retinanet",
     annotations: Path = Path("data/coco/"),
-    resolution: tuple[int, int] = (320, 320),  # height, width
+    resolution: tuple[int, int] = (512, 640),  # height, width
     max_epochs: int = 60,
     warmup: float = 0.1,  # fraction of total steps spent ramping up
     patience: int = 10,
